@@ -143,7 +143,7 @@ async function choose(s) {
   current = s; audio(); const my = ++token;
   if (source === 'camera' && cam.running && seen.size === 4) return play();
   source = 'camera'; seen.clear(); hand = null; det.reset(); $('go').hidden = $('retry').hidden = true;
-  $('ctitle').textContent = 'เตรียมกล้อง'; $('cmsg').textContent = 'กดอนุญาตให้ใช้กล้อง ครั้งแรกจะโหลดตัวจับมือประมาณ 20 MB'; $('cbar').hidden = false; $('cbar').value = 0;
+  $('ctitle').textContent = 'เตรียมกล้อง'; $('cmsg').textContent = 'กดอนุญาตให้ใช้กล้อง ครั้งแรกจะโหลดตัวจับมือประมาณ 10 MB'; $('cbar').hidden = false; $('cbar').value = 0;
   paintFingers(); show('check');
   try { await cam.start(p => { $('cbar').value = p; }); } catch (e) {
     if (my !== token) return;

@@ -106,7 +106,7 @@ $('link').onsubmit = e => {
   if (text) guarded(async () => { const s = await addLink(text); $('url').value = ''; ready(s); });
 };
 async function fromHelper(url) {
-  const api = async (p, o) => { const r = await fetch(p, o), j = await r.json(); if (!r.ok) throw new Error(j.error); return j; };
+  const api = async (p, o) => { let r; try { r = await fetch(p, o); } catch { throw new Error('ตัวเกมบน Mac ปิดอยู่ ดับเบิลคลิก เปิดเกม.command แล้วลองใหม่'); } const j = await r.json(); if (!r.ok) throw new Error(j.error); return j; };
   const { id } = await api('api/fetch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
   for (;;) {
     const j = await api('api/job/' + id);
@@ -127,7 +127,7 @@ async function choose(s) {
   paintFingers(); show('check');
   try { await cam.start(p => { $('cbar').value = p; }); } catch (e) {
     if (my !== token) return;
-    console.error(e); $('ctitle').textContent = 'ใช้กล้องไม่ได้'; $('cmsg').textContent = e.message; $('cbar').hidden = true; $('retry').hidden = false; return;
+    console.error(e); $('ctitle').textContent = e.load ? 'โหลดตัวจับมือไม่ได้' : 'ใช้กล้องไม่ได้'; cam.stop(); $('cmsg').textContent = e.message; $('cbar').hidden = true; $('retry').hidden = false; return;
   }
   if (my !== token) { if (screen === 'home') cam.stop(); return; }
   $('cbar').hidden = true; $('ctitle').textContent = 'ลองแตะให้ครบทุกนิ้ว';
@@ -277,6 +277,7 @@ function frame(ms) {
 
 show('home'); list(); requestAnimationFrame(frame);
 document.fonts?.load('italic 800 30px Kanit', 'กa'); document.fonts?.load('600 20px Kanit', 'กa');
+if (LOCAL) setInterval(() => fetch('api/health').then(r => { helper = r.ok; }).catch(() => {}), 60000); // keeps the helper awake while the game is open
 if (LOCAL) fetch('api/health').then(r => r.ok && r.json()).then(j => { helper = !!j?.ok; if (helper) $('from').textContent = 'วาง link YouTube, TikTok, IG หรือ SoundCloud ได้ทั้งเพลง'; }).catch(() => {});
 else if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 window.jeeb = { get state() { return { screen, game, hand, det, fps: cam.fps, seen: [...seen], flip, source }; } };

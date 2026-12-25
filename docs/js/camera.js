@@ -2,8 +2,8 @@
 const V = new URL('../vendor/mediapipe/', import.meta.url).href;
 
 async function fetchBytes(url, onPart) {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error('โหลดตัวจับมือไม่สำเร็จ ลองเช็กอินเทอร์เน็ตแล้วกดใหม่');
+  const r = await fetch(url).catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(/^(localhost|127\.)/.test(location.hostname) ? 'ตัวเกมบน Mac ปิดอยู่ ดับเบิลคลิก เปิดเกม.command แล้วกดลองอีกครั้ง' : 'โหลดตัวจับมือไม่สำเร็จ ลองเช็กอินเทอร์เน็ตแล้วกดลองอีกครั้ง'), { load: true });
   if (!r.body) return new Uint8Array(await r.arrayBuffer());
   const rd = r.body.getReader(), parts = []; let n = 0;
   for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; onPart(value.length); }

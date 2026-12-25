@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Local helper: serves the game and turns any link yt-dlp understands into an audio file.
 The public site is just docs/ and does not need this."""
-import json, os, re, shutil, subprocess, sys, tempfile, threading, uuid
+import json, os, re, shutil, subprocess, sys, tempfile, threading, time, uuid
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -11,6 +11,8 @@ PORT = int(os.environ.get("PORT", 5240))
 ROOT = Path(__file__).parent / "docs"
 TMP = Path(tempfile.mkdtemp(prefix="jeebnew-"))
 JOBS: dict[str, dict] = {}
+IDLE = int(os.environ.get("IDLE", 1800))  # an open game tab checks in every minute; stop when none is left
+seen = time.time()
 os.environ["PATH"] += ":/opt/homebrew/bin:/usr/local/bin"
 
 
@@ -61,6 +63,8 @@ class H(SimpleHTTPRequestHandler):
         super().end_headers()
 
     def do_GET(self) -> None:
+        global seen
+        seen = time.time()
         path = urlparse(self.path).path
         if not path.startswith("/api/"):
             return super().do_GET()
@@ -111,6 +115,12 @@ class H(SimpleHTTPRequestHandler):
 if __name__ == "__main__":
     H.extensions_map |= {".mjs": "text/javascript", ".js": "text/javascript", ".wasm": "application/wasm", ".webmanifest": "application/manifest+json"}
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), partial(H, directory=str(ROOT)))
+    def watch() -> None:
+        while time.time() - seen < IDLE:
+            time.sleep(min(20, IDLE))
+        srv.shutdown()
+
+    threading.Thread(target=watch, daemon=True).start()
     print(f"จีบนิ้ว: http://localhost:{PORT}")
     try:
         srv.serve_forever()

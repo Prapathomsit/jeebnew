@@ -1,7 +1,13 @@
 // Keeps the game (and the 20 MB hand model) on the device so later visits start fast and work offline.
-const CACHE = 'jeebnew-v1', HEAVY = 'jeebnew-mediapipe-1.5.0';
+const CACHE = 'jeebnew-v2', HEAVY = 'jeebnew-mediapipe-1.5.0';
 self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('jeebnew') && k !== CACHE && k !== HEAVY).map(k => caches.delete(k)))).then(() => self.clients.claim())));
+// Bump CACHE with every release: pages still showing an older version then reload themselves.
+self.addEventListener('activate', e => e.waitUntil((async () => {
+  const old = (await caches.keys()).filter(k => k.startsWith('jeebnew') && k !== CACHE && k !== HEAVY);
+  await Promise.all(old.map(k => caches.delete(k)));
+  await self.clients.claim();
+  if (old.length) for (const c of await self.clients.matchAll({ type: 'window' })) c.navigate(c.url).catch(() => {});
+})()));
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;

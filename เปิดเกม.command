@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Mac: double-click to play with full link support (YouTube, TikTok, SoundCloud ...).
-# The helper keeps running on its own, so this window can be closed. It stops 30 minutes after the last game tab closes.
+# The helper keeps running on its own, so this window can be closed. It stops after 12 hours without use.
 cd "${0:A:h}"
 up() { curl -s -m 2 http://127.0.0.1:5240/api/health | grep -q ok }
 if ! up; then

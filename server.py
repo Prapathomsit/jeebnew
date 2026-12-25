@@ -11,7 +11,7 @@ PORT = int(os.environ.get("PORT", 5240))
 ROOT = Path(__file__).parent / "docs"
 TMP = Path(tempfile.mkdtemp(prefix="jeebnew-"))
 JOBS: dict[str, dict] = {}
-IDLE = int(os.environ.get("IDLE", 1800))  # an open game tab checks in every minute; stop when none is left
+IDLE = int(os.environ.get("IDLE", 43200))  # stop after 12 h unused; browsers freeze background tabs, so a short limit cuts off open games
 seen = time.time()
 os.environ["PATH"] += ":/opt/homebrew/bin:/usr/local/bin"
 

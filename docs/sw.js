@@ -1,5 +1,5 @@
 // Keeps the game (and the 20 MB hand model) on the device so later visits start fast and work offline.
-const CACHE = 'jeebnew-v3', HEAVY = 'jeebnew-mediapipe-1.5.0';
+const CACHE = 'jeebnew-v4', HEAVY = 'jeebnew-mediapipe-1.5.0';
 self.addEventListener('install', () => self.skipWaiting());
 // Bump CACHE with every release: pages still showing an older version then reload themselves.
 self.addEventListener('activate', e => e.waitUntil((async () => {

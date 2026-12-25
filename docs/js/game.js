@@ -12,7 +12,7 @@ export class Game {
     this.travel = TRAVEL[diff];
     this.score = 0; this.combo = 0; this.best = 0; this.perfect = 0; this.good = 0; this.miss = 0;
     this.byLane = [0, 1, 2, 3].map(() => ({ hit: 0, miss: 0 }));
-    this.head = 0; this.flash = [0, 0, 0, 0]; this.fx = []; this.pop = null; this.now = -3; this.missRun = 0;
+    this.head = 0; this.flash = [0, 0, 0, 0]; this.fx = []; this.pop = null; this.now = -3;
     this.lag = source === 'camera' ? loadLag() : 0; this.errs = [];
   }
   start() { return this.player.start(3); }
@@ -27,11 +27,10 @@ export class Game {
     if (!hit) return null;
     const e = Math.abs(t - hit.t), perfect = e <= PERFECT;
     hit.state = 1; hit.at = performance.now();
-    this.combo++; this.best = Math.max(this.best, this.combo); this.missRun = 0;
+    this.combo++; this.best = Math.max(this.best, this.combo);
     this[perfect ? 'perfect' : 'good']++; this.byLane[hit.lane].hit++;
     this.score += (perfect ? 100 : 60) * this.mult;
     this.pop = { text: perfect ? 'เป๊ะ!' : t < hit.t ? 'เร็วไปนิด' : 'ช้าไปนิด', color: perfect ? '#ffe06a' : '#cfe0ff', at: performance.now() };
-    this.player.mood(true);
     return { note: hit, perfect };
   }
   find(lane, t) {
@@ -64,7 +63,6 @@ export class Game {
       const n = this.notes[this.head++];
       if (n.state) continue;
       n.state = 2; this.miss++; this.combo = 0; this.byLane[n.lane].miss++;
-      if (++this.missRun >= 2) this.player.mood(false);
       this.pop = { text: 'พลาด', color: '#ff8b96', at: performance.now() };
     }
     if (this.now >= this.duration) this.done = true;

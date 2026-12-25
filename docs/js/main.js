@@ -149,11 +149,11 @@ async function play() {
     let notes, player, duration;
     if (s.kind === 'audio') {
       const buffer = await audio().decodeAudioData(await (s.blob ? s.blob.arrayBuffer() : s.data.slice(0)));
-      duration = buffer.duration; notes = chartFrom(s.cands, d); player = new BufferPlayer([{ buffer, role: 'full', vol: loudness(buffer) }], duration);
+      duration = buffer.duration; notes = chartFrom(s.cands, d); player = new BufferPlayer([{ buffer, vol: loudness(buffer) }], duration);
     } else {
       const r = s.cache ||= await renderSong(s);
       duration = r.duration; notes = assignLanes(r.notes.map(n => ({ ...n })), 1.2, 14); notes = thin(notes, MIN_GAP[d]);
-      player = new BufferPlayer([{ buffer: r.melody, role: 'melody' }, { buffer: r.backing, role: 'backing' }], duration);
+      player = new BufferPlayer([{ buffer: r.melody }, { buffer: r.backing }], duration);
     }
     if (my !== token) { player.stop(); return; }
     duration = Math.min(duration, (notes.at(-1)?.t ?? 0) + 4);

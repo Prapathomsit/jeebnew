@@ -17,6 +17,7 @@ export function loudness(buffer) {
   return Math.max(0.5, Math.min(6, 0.2 / (Math.sqrt(sum / n) || 1), 0.97 / (peak || 1)));
 }
 
+// The song always plays exactly as recorded: hits and misses never change its sound.
 // Clock contract: at(perfMs) → song seconds; negative during the count-in.
 export class BufferPlayer {
   constructor(stems, duration) { this.stems = stems; this.duration = duration; }
@@ -26,10 +27,10 @@ export class BufferPlayer {
     await c.resume();
     this.t0 = c.currentTime + lead;
     this.nodes = this.stems.map(s => {
-      const src = c.createBufferSource(), g = c.createGain(), f = c.createBiquadFilter();
-      src.buffer = s.buffer; g.gain.value = s.vol ?? 1; f.type = 'lowpass'; f.frequency.value = 20000;
-      src.connect(f).connect(g).connect(c.destination); src.start(this.t0);
-      return { src, g, f, role: s.role };
+      const src = c.createBufferSource(), g = c.createGain();
+      src.buffer = s.buffer; g.gain.value = s.vol ?? 1;
+      src.connect(g).connect(c.destination); src.start(this.t0);
+      return { src, g };
     });
   }
   // The audio clock moves in uneven steps, so follow it with a smooth offset from the page clock.
@@ -44,14 +45,6 @@ export class BufferPlayer {
     const off = base - this.t0 - p / 1000;
     this.off = this.off == null || Math.abs(off - this.off) > 0.06 ? off : this.off + (off - this.off) * 0.04;
     return perf / 1000 + this.off;
-  }
-  // Missing notes dulls the song a little; it must always stay clearly audible.
-  mood(good) {
-    const t = this.c.currentTime;
-    for (const n of this.nodes) {
-      if (n.role === 'melody') n.g.gain.setTargetAtTime(good ? 1 : 0.5, t, 0.03);
-      if (n.role === 'full') n.f.frequency.setTargetAtTime(good ? 20000 : 4000, t, 0.05);
-    }
   }
   async pause() { this.off = null; await this.c.suspend(); }
   async resume() { this.off = null; await this.c.resume(); }

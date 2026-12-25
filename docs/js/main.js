@@ -1,8 +1,9 @@
 import { FINGERS, MIN_GAP, thin, assignLanes } from './lanes.js';
 import { SONGS } from './songs.js';
 import { renderSong } from './synth.js';
-import { analyse, chartFrom, fitTaps, beatChart, SR } from './charter.js';
-import { audio, chime, BufferPlayer, YouTubePlayer } from './audio.js';
+import { analyse, chartFrom, SR } from './charter.js';
+import { findTrack, pageOf } from './find.js';
+import { audio, chime, loudness, BufferPlayer } from './audio.js';
 import { HandCamera } from './camera.js';
 import { PinchDetector } from './pinch.js';
 import { puppet, frameHand, drawHand } from './hand.js';
@@ -11,27 +12,26 @@ import { Game } from './game.js';
 import { allSongs, saveSong, dropSong } from './store.js';
 
 const $ = id => document.getElementById(id);
-const cv = $('stage'), ctx = cv.getContext('2d'), scene = new Scene(), cam = new HandCamera($('cam')), det = new PinchDetector();
+const cv = $('stage'), ctx = cv.getContext('2d'), scene = new Scene($('bg')), cam = new HandCamera($('cam')), det = new PinchDetector();
 const mem = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('jeeb.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('jeeb.' + k, JSON.stringify(v)); } catch {} } };
 const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
 let W, H, screen = 'home', game = null, current = null, source = 'camera', flip = false, helper = false;
-let hand = null, handAt = 0, ar = 4 / 3, seen = new Set(), pinch = [0, 0, 0, 0], sparks = [], ytp = null, token = 0, lock = null;
+let sharp = 2, target = null, hand = null, handAt = 0, ar = 4 / 3, seen = new Set(), pinch = [0, 0, 0, 0], sparks = [], token = 0, lock = null;
 
 // ---------- screens ----------
 function show(name) {
   screen = name; document.body.dataset.screen = name;
   for (const s of document.querySelectorAll('.screen')) s.hidden = !(s.id === name || (name === 'play' && s.id === 'pause'));
-  $('yt').hidden = !(ytp && ['tempo', 'play', 'paused'].includes(name));
   resize();
 }
 function resize() {
-  W = innerWidth; H = innerHeight; const dpr = Math.min(2, devicePixelRatio || 1);
-  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr) || !scene.cv) {
+  W = innerWidth; H = innerHeight; const dpr = Math.min(sharp, devicePixelRatio || 1);
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr) || !scene.w) {
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); scene.resize(W, H, dpr);
   }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (game) {
-    game.layout(W, H, !!ytp); const b = game.board, small = b.y < 100;
+    game.layout(W, H); const b = game.board, small = b.y < 100;
     Object.assign($('pause').style, { left: b.x + b.w - (small ? 38 : 44) + 'px', top: (small ? 1 : 14) + 'px', width: small ? '38px' : '', height: small ? '38px' : '' });
     if (b.y > 100 && H > W) Object.assign($('pause').style, { left: b.x + b.w - 44 + 'px', top: '14px' });
   }
@@ -54,53 +54,56 @@ function row(s, label, color, sub, del) {
 async function list() {
   $('songs').replaceChildren(...SONGS.map(s => row(s, s.level, s.tag, '')));
   const mine = await allSongs();
-  $('mine').replaceChildren(...mine.map(s => row(s, s.kind === 'yt' ? 'YouTube' : 'เพลง', '', mmss(s.duration), true)));
+  $('mine').replaceChildren(...mine.map(s => row(s, s.clip ? 'ท่อนเด่น' : 'เพลง', '', mmss(s.duration), true)));
 }
 
 // ---------- adding songs ----------
 let busy = false;
-async function addBlob(blob, title) {
+async function addBlob(blob, title, extra = {}) {
   say('กำลังฟังเพลง...');
-  let buf;
-  try { buf = await audio().decodeAudioData(await blob.arrayBuffer()); } catch { throw new Error('เปิดไฟล์นี้ไม่ได้ ลองใช้ MP3 หรือ M4A'); }
+  const data = await blob.arrayBuffer(); let buf;
+  try { buf = await audio().decodeAudioData(data.slice(0)); } catch { throw new Error('เปิดไฟล์นี้ไม่ได้ ลองใช้ MP3 หรือ M4A'); }
   if (buf.duration > 900) throw new Error('เพลงยาวเกิน 15 นาที ลองเพลงที่สั้นกว่านี้');
   const oc = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, Math.ceil(buf.duration * SR), SR), src = oc.createBufferSource();
   src.buffer = buf; src.connect(oc.destination); src.start();
   const mono = (await oc.startRendering()).getChannelData(0);
   const a = await analyse(mono, p => say(`กำลังแกะโน้ต ${Math.round(p * 100)}%`));
   if (a.cands.length < 8) throw new Error('หาจังหวะในเพลงนี้ไม่เจอ ลองเพลงที่มีกลองหรือทำนองชัดกว่านี้');
-  await saveSong({ id: 'a' + Date.now(), kind: 'audio', title: title.slice(0, 120), blob, cands: a.cands, duration: a.duration, added: Date.now() });
-  say(`เพิ่ม "${title}" แล้ว (${Math.round(a.bpm)} BPM) กดที่ชื่อเพลงเพื่อเล่น`);
-  await list();
+  const s = { id: 'a' + Date.now(), kind: 'audio', title: title.slice(0, 120), data, cands: a.cands, duration: a.duration, added: Date.now(), ...extra };
+  await saveSong(s); await list();
+  say(`เพิ่ม "${title}" แล้ว (${Math.round(a.bpm)} BPM)`);
+  return s;
 }
 async function guarded(fn) {
   if (busy) return; busy = true; audio();
-  try { await fn(); } catch (e) { console.error(e); say(e.message || 'มีบางอย่างผิดพลาด ลองใหม่อีกครั้ง'); } finally { busy = false; }
+  try { await fn(); } catch (e) { console.error(e); say(e?.message || 'มีบางอย่างผิดพลาด ลองใหม่อีกครั้ง'); } finally { busy = false; }
 }
-$('file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) guarded(() => addBlob(f, f.name.replace(/\.[^.]+$/, ''))); };
+const addFile = f => guarded(async () => ready(await addBlob(f, f.name.replace(/\.[^.]+$/, ''))));
+const ready = s => { if (screen === 'home') choose(s); }; // straight into the game
+$('file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) addFile(f); };
 addEventListener('dragover', e => e.preventDefault());
-addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f && screen === 'home') guarded(() => addBlob(f, f.name.replace(/\.[^.]+$/, ''))); });
+addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f && screen === 'home') addFile(f); });
 
-export function ytId(u) {
-  try {
-    const x = new URL(u), h = x.hostname.replace(/^(www|m|music)\./, '');
-    const id = h === 'youtu.be' ? x.pathname.slice(1) : h === 'youtube.com' ? x.searchParams.get('v') || (/^\/(shorts|embed|live)\/([^/]+)/.exec(x.pathname) || [])[2] : null;
-    return id && /^[\w-]{11}$/.test(id) ? id : null;
-  } catch { return null; }
+async function addLink(text) {
+  let failed;
+  if (helper) { // the Mac helper reads the whole song
+    try { return await fromHelper(text); } catch (e) { failed = e; }
+  } else if (/^https?:/i.test(text) && !pageOf(text)) {
+    say('กำลังโหลดเพลง...');
+    let r; try { r = await fetch(text); } catch {}
+    if (r?.ok && /^(audio|video)\//.test(r.headers.get('content-type') || '')) return addBlob(await r.blob(), decodeURIComponent(new URL(text).pathname.split('/').pop()).replace(/\.\w+$/, '') || 'เพลงจาก link');
+    throw new Error('อ่านเพลงจาก link นี้ไม่ได้ ลอง link YouTube หรือ Spotify หรือพิมพ์ชื่อเพลงแทน');
+  }
+  say('กำลังหาเพลงนี้...');
+  const t = await findTrack(text);
+  if (!t) throw failed || new Error('หาเพลงนี้ไม่เจอ ลองพิมพ์ชื่อเพลงกับชื่อศิลปิน หรือเลือกไฟล์เพลงในเครื่อง');
+  let r; try { r = await fetch(t.previewUrl); } catch {}
+  if (!r?.ok) throw new Error('โหลดเพลงไม่สำเร็จ ลองใหม่อีกครั้ง');
+  return addBlob(await r.blob(), `${t.trackName} - ${t.artistName}`, { clip: true });
 }
 $('link').onsubmit = e => {
-  e.preventDefault(); const url = $('url').value.trim();
-  guarded(async () => {
-    if (helper) { await fromHelper(url); $('url').value = ''; return; }
-    const id = ytId(url);
-    if (id) { await tempoScreen(id); return; }
-    say('กำลังโหลดเพลง...');
-    let r;
-    try { r = await fetch(url); } catch {}
-    if (!r?.ok || !/^(audio|video)\//.test(r.headers.get('content-type') || '')) throw new Error('บนเว็บใช้ได้กับ link YouTube และ link ที่ชี้ตรงไปที่ไฟล์เสียง ส่วนเว็บอื่นให้โหลดเพลงลงเครื่องก่อน แล้วเลือกจากไฟล์');
-    await addBlob(await r.blob(), decodeURIComponent(new URL(url).pathname.split('/').pop()).replace(/\.\w+$/, '') || 'เพลงจาก link');
-    $('url').value = '';
-  });
+  e.preventDefault(); const text = $('url').value.trim();
+  if (text) guarded(async () => { const s = await addLink(text); $('url').value = ''; ready(s); });
 };
 async function fromHelper(url) {
   const api = async (p, o) => { const r = await fetch(p, o), j = await r.json(); if (!r.ok) throw new Error(j.error); return j; };
@@ -108,38 +111,15 @@ async function fromHelper(url) {
   for (;;) {
     const j = await api('api/job/' + id);
     if (j.state === 'error') throw new Error(j.error);
-    if (j.state === 'done') { await addBlob(await (await fetch('api/audio/' + id)).blob(), j.title); return; }
+    if (j.state === 'done') return addBlob(await (await fetch('api/audio/' + id)).blob(), j.title);
     say(j.pct ? `กำลังโหลดเพลง ${j.pct}%` : 'กำลังหาเพลงจาก link...');
     await new Promise(r => setTimeout(r, 500));
   }
 }
 
-// ---------- tap tempo for YouTube ----------
-let taps = [];
-const NEED = 16;
-const tapUI = () => { $('tapn').textContent = `${taps.length} / ${NEED}`; };
-async function tempoScreen(id) {
-  say(''); taps = []; tapUI(); $('tapmsg').textContent = '';
-  const my = ++token; closeYT(); ytp = new YouTubePlayer(id, $('yt')); show('tempo');
-  try { await ytp.load(); } catch (e) { if (my === token) { goHome(); throw e; } }
-}
-$('tapbtn').onpointerdown = e => {
-  e.preventDefault(); if (!ytp) return;
-  if (ytp.state !== 1) { $('tapmsg').textContent = 'กดเล่นคลิปก่อน แล้วค่อยเริ่มเคาะ'; ytp.p?.playVideo?.(); return; }
-  ytp.began = true; const t = ytp.at(); if (taps.length && t - taps.at(-1) > 3) taps = [];
-  taps.push(t); $('tapmsg').textContent = ''; tapUI();
-  if (taps.length < NEED) return;
-  const fit = fitTaps(taps.slice(2)); // the first taps are people finding the beat
-  if (!fit || !fit.steady) { taps = []; tapUI(); $('tapmsg').textContent = 'จังหวะยังไม่นิ่ง ลองเคาะใหม่ให้สม่ำเสมออีกนิด'; return; }
-  const s = { id: 'y' + ytp.id, kind: 'yt', yt: ytp.id, title: ytp.title, tempo: { period: fit.period, t0: Math.max(0, taps[0]) }, duration: ytp.duration, added: Date.now() };
-  s.tempo.t0 = fit.t0 - Math.floor(fit.t0 / fit.period) * fit.period; // back to the first beat of the clip
-  saveSong(s).then(() => { $('url').value = ''; goHome(); say(`เพิ่ม "${s.title}" แล้ว (${Math.round(60 / fit.period)} BPM) กดที่ชื่อเพลงเพื่อเล่น`); });
-};
-$('taps0').onclick = () => { taps = []; tapUI(); $('tapmsg').textContent = ''; };
-function closeYT() { ytp?.stop(); ytp = null; }
-
 // ---------- playing ----------
 async function choose(s) {
+  if (s.kind === 'yt') return guarded(async () => { const n = await addLink('https://www.youtube.com/watch?v=' + s.yt); await dropSong(s.id); await list(); ready(n); }); // songs saved by the old tap-the-beat version
   current = s; audio(); const my = ++token;
   if (source === 'camera' && cam.running && seen.size === 4) return play();
   source = 'camera'; seen.clear(); hand = null; det.reset(); $('go').hidden = $('retry').hidden = true;
@@ -151,7 +131,7 @@ async function choose(s) {
   }
   if (my !== token) { if (screen === 'home') cam.stop(); return; }
   $('cbar').hidden = true; $('ctitle').textContent = 'ลองแตะให้ครบทุกนิ้ว';
-  $('cmsg').textContent = 'หันฝ่ามือเข้ากล้อง ห่างประมาณหนึ่งช่วงแขน แล้วเอานิ้วโป้งแตะทีละนิ้ว ใช้มือซ้ายหรือขวาก็ได้';
+  $('cmsg').textContent = 'หันฝ่ามือเข้ากล้อง ห่างประมาณหนึ่งช่วงแขน แล้วเอานิ้วโป้งแตะทีละนิ้ว ใช้มือซ้ายหรือขวาก็ได้ ทุกครั้งที่แตะต้องได้ยินเสียงติ๊ง ถ้าเงียบให้เช็กเสียงของเครื่อง';
 }
 function paintFingers() {
   const order = flip ? [3, 2, 1, 0] : [0, 1, 2, 3];
@@ -163,16 +143,13 @@ $('keys').onclick = () => { token++; cam.stop(); source = 'keys'; flip = false; 
 
 async function play() {
   const my = ++token, s = current, d = diff();
-  game?.player.stop(); game = null; closeYT(); sparks = []; audio();
+  game?.player.stop(); game = null; sparks = []; audio();
   $('go').hidden = true;
   try {
     let notes, player, duration;
-    if (s.kind === 'yt') {
-      player = ytp = new YouTubePlayer(s.yt, $('yt')); $('yt').hidden = false; await player.load();
-      duration = player.duration || s.duration; notes = beatChart(s.tempo, duration, d, s.yt.charCodeAt(3) * 77 + s.yt.charCodeAt(7));
-    } else if (s.kind === 'audio') {
-      const buffer = await audio().decodeAudioData(await s.blob.arrayBuffer());
-      duration = buffer.duration; notes = chartFrom(s.cands, d); player = new BufferPlayer([{ buffer, role: 'full' }], duration);
+    if (s.kind === 'audio') {
+      const buffer = await audio().decodeAudioData(await (s.blob ? s.blob.arrayBuffer() : s.data.slice(0)));
+      duration = buffer.duration; notes = chartFrom(s.cands, d); player = new BufferPlayer([{ buffer, role: 'full', vol: loudness(buffer) }], duration);
     } else {
       const r = s.cache ||= await renderSong(s);
       duration = r.duration; notes = assignLanes(r.notes.map(n => ({ ...n })), 1.2, 14); notes = thin(notes, MIN_GAP[d]);
@@ -180,14 +157,14 @@ async function play() {
     }
     if (my !== token) { player.stop(); return; }
     duration = Math.min(duration, (notes.at(-1)?.t ?? 0) + 4);
-    game = new Game({ notes, player, duration, diff: d, title: s.title, source }); game.flip = flip;
+    game = new Game({ notes, player, duration, diff: d, title: s.title, source }); game.flip = flip; paceN = 0;
     det.reset(); show('play'); await game.start();
     try { lock = await navigator.wakeLock?.request('screen'); } catch {}
     if (!history.state?.play) history.pushState({ play: 1 }, '');
-  } catch (e) { if (my === token) { console.error(e); goHome(); say(e.message || 'เปิดเพลงนี้ไม่ได้'); } }
+  } catch (e) { if (my === token) { console.error(e); goHome(); say(e?.message || 'เปิดเพลงนี้ไม่ได้'); } }
 }
 function goHome() {
-  token++; game?.player.stop(); game = null; closeYT(); lock?.release?.().catch(() => {}); lock = null;
+  token++; game?.player.stop(); game = null; lock?.release?.().catch(() => {}); lock = null;
   if (cam.running) cam.stop(); seen.clear(); source = 'camera'; hand = null; pinch.fill(0); show('home'); list();
 }
 addEventListener('popstate', () => { if (screen !== 'home') goHome(); });
@@ -208,7 +185,7 @@ function finish() {
   $('rstats').replaceChildren(...[['เป๊ะ', g.perfect], ['ได้', g.good], ['พลาด', g.miss], ['ต่อเนื่อง', g.best]].map(([k, v]) => { const d = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = v; d.append(a, b); return d; }));
   const worst = g.byLane.map((l, i) => ({ i, r: l.miss / Math.max(1, l.hit + l.miss), m: l.miss })).sort((a, b) => b.r - a.r)[0];
   $('rtip').textContent = worst.m >= 3 ? `นิ้วที่พลาดบ่อยสุดคือนิ้ว${FINGERS[worst.i].name}` : '';
-  closeYT(); show('result');
+  show('result');
 }
 
 // ---------- input ----------
@@ -226,7 +203,7 @@ cam.onHand = (lm, perf, aspect) => {
   ar = aspect;
   if (!lm) { if (performance.now() - handAt > 250) { hand = null; det.reset(); } return; }
   handAt = performance.now();
-  hand = hand ? lm.map((p, i) => ({ x: hand[i].x + (p.x - hand[i].x) * .65, y: hand[i].y + (p.y - hand[i].y) * .65, z: p.z })) : lm;
+  target = lm; hand ||= lm.map(p => ({ ...p }));
   if (screen === 'check') { const f = lm[5].x > lm[17].x; if (f !== flip) { flip = f; paintFingers(); } }
   const e = det.update(lm, perf / 1000);
   if (e) touch(e.finger, e.t * 1000, e.alts, handSpot(e.finger));
@@ -242,18 +219,32 @@ function manual(f) { if (source !== 'keys') return; pinch.fill(0); pinch[f] = 1.
 
 // ---------- drawing ----------
 function homeArea() { return H > W ? { x: W * .3, y: 74, w: W * .75, h: H * .4 } : { x: W * .52, y: H * .06, w: W * .46, h: H * .92 }; }
+// If this device cannot keep up at full sharpness, draw fewer pixels instead of dropping frames.
+// Some devices are simply capped (Low Power Mode = 30 fps): if fewer pixels does not help, go back to sharp.
+let paceN = 0, paceAt = 0, tried = null;
+function pace(ms) {
+  if (document.hidden || screen !== 'play') { paceN = 0; return; }
+  if (!paceN++) { paceAt = ms; return; }
+  if (paceN <= 90) return;
+  const each = (ms - paceAt) / (paceN - 1), now = Math.min(sharp, devicePixelRatio || 1); paceN = 0;
+  if (tried?.done) return;
+  if (tried && each > tried.each * .85) { sharp = tried.sharp; tried = { done: true }; resize(); return; }
+  tried = null;
+  if (each > 21 && now > 1) { tried = { each, sharp: now }; sharp = Math.max(1, now - .5); resize(); }
+}
 let lastT = 0, demo = 0;
 function frame(ms) {
   requestAnimationFrame(frame);
   const dt = Math.min(.05, (ms - lastT) / 1000 || 0), T = ms / 1000; lastT = ms;
-  if (game && screen === 'play') { game.update(); if (game.done) finish(); }
-  scene.draw(ctx, T); scene.snow(ctx, T);
+  if (game && screen === 'play') { game.update(ms); if (game.done) finish(); }
+  ctx.clearRect(0, 0, W, H); scene.snow(ctx, T); pace(ms);
   const area = game && screen !== 'result' ? game.area : screen === 'check' ? (H > W ? { x: 0, y: H * .44, w: W, h: H * .56 } : { x: W * .5, y: H * .02, w: W * .5, h: H * .98 }) : homeArea();
   if (game && ['play', 'paused'].includes(screen)) game.draw(ctx, dt);
 
   const live = source === 'camera' && cam.running;
+  if (hand && target) { const k = 1 - Math.exp(-dt * 38); hand.forEach((p, i) => { p.x += (target[i].x - p.x) * k; p.y += (target[i].y - p.y) * k; p.z = target[i].z; }); } // glide between camera frames
   drawn = null;
-  if (screen !== 'tempo' && screen !== 'result') {
+  if (screen !== 'result') {
     let pts, glow = [0, 0, 0, 0];
     if (live && hand) { pts = frameHand(hand, area, ar); if (det.held >= 0) glow[det.held] = 1; }
     else if (!live) {
@@ -278,15 +269,14 @@ function frame(ms) {
   }
   ctx.globalAlpha = 1; sparks = sparks.filter(s => ms - s.t < 480);
   if (live && ['check', 'play', 'paused'].includes(screen) && $('cam').videoWidth) { // small mirror so the player can frame the hand
-    const h = H > W ? 84 : Math.min(120, H * .24), w = h * ar, x = ytp ? (H > W ? 8 : area.x + 12) : W - w - 12, y = H - h - 12;
+    const h = H > W ? 84 : Math.min(120, H * .24), w = h * ar, x = W - w - 12, y = H - h - 12;
     ctx.save(); ctx.beginPath(); ctx.roundRect(x, y, w, h, 10); ctx.clip(); ctx.translate(x + w, y); ctx.scale(-1, 1); ctx.drawImage($('cam'), 0, 0, w, h); ctx.restore();
     ctx.strokeStyle = hand ? '#35cf74' : '#ff8b96'; ctx.lineWidth = 3; ctx.beginPath(); ctx.roundRect(x, y, w, h, 10); ctx.stroke();
   }
-  if (ytp?.blocked && screen === 'play') { ctx.textAlign = 'center'; ctx.font = '600 20px Kanit'; ctx.fillStyle = '#ffe06a'; ctx.fillText('แตะปุ่มเล่นที่คลิป YouTube เพื่อเริ่ม', game.board.x + game.board.w / 2, game.board.y + game.board.h * .3); }
 }
 
 show('home'); list(); requestAnimationFrame(frame);
 document.fonts?.load('italic 800 30px Kanit', 'กa'); document.fonts?.load('600 20px Kanit', 'กa');
-if (LOCAL) fetch('api/health').then(r => r.ok && r.json()).then(j => { helper = !!j?.ok; if (helper) $('url').placeholder = 'วาง link เพลง เช่น YouTube, TikTok, SoundCloud'; }).catch(() => {});
+if (LOCAL) fetch('api/health').then(r => r.ok && r.json()).then(j => { helper = !!j?.ok; if (helper) $('from').textContent = 'วาง link YouTube, TikTok, IG หรือ SoundCloud ได้ทั้งเพลง'; }).catch(() => {});
 else if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 window.jeeb = { get state() { return { screen, game, hand, det, fps: cam.fps, seen: [...seen], flip, source }; } };

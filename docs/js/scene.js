@@ -2,10 +2,10 @@
 let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 
 export class Scene {
-  constructor() { this.flakes = Array.from({ length: 90 }, () => ({ x: Math.random(), y: Math.random(), r: .8 + Math.random() * 2.4, v: .02 + Math.random() * .045, p: Math.random() * 7 })); }
+  constructor(cv) { this.cv = cv; this.flakes = Array.from({ length: 90 }, () => ({ x: Math.random(), y: Math.random(), r: .8 + Math.random() * 2.4, v: .02 + Math.random() * .045, p: Math.random() * 7 })); }
   resize(w, h, dpr) {
     this.w = w; this.h = h; seed = 7;
-    const cv = this.cv = document.createElement('canvas'); cv.width = w * dpr; cv.height = h * dpr;
+    const cv = this.cv; cv.width = w * dpr; cv.height = h * dpr;
     const c = cv.getContext('2d'); c.scale(dpr, dpr);
     const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#070d26'); g.addColorStop(.6, '#1b2c63'); g.addColorStop(1, '#3a4f94');
     c.fillStyle = g; c.fillRect(0, 0, w, h);
@@ -52,9 +52,6 @@ export class Scene {
     const box = (bx, by, w, h, col, rib) => { c.fillStyle = col; c.beginPath(); c.rect(bx, by - h, w, h); c.fill(); c.fillStyle = rib; c.fillRect(bx + w * .42, by - h, w * .16, h); c.stroke(); c.fillStyle = rib; for (const k of [-1, 1]) { c.beginPath(); c.ellipse(bx + w / 2 + k * w * .14, by - h - s * .08, w * .15, s * .09, k * .5, 0, 7); c.fill(); c.stroke(); } };
     box(x - s * .9, y, s * 1.1, s * .95, '#d92b3a', '#ffd257'); box(x + s * .3, y + s * .08, s * .85, s * .65, '#1f9a63', '#f3f6ff');
     box(x - s * .65, y - s * .95, s * .65, s * .6, '#7a4fd0', '#ffb3d1');
-  }
-  draw(c, t) {
-    c.drawImage(this.cv, 0, 0, this.w, this.h);
   }
   snow(c, t) {
     c.fillStyle = 'rgba(255,255,255,.8)'; c.beginPath();

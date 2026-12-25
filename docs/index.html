@@ -14,9 +14,9 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body data-screen="home">
+<canvas id="bg" aria-hidden="true"></canvas>
 <canvas id="stage" aria-label="สนามเล่น"></canvas>
 <video id="cam" playsinline muted></video>
-<div id="yt" hidden></div>
 
 <main id="home" class="screen">
   <header>
@@ -31,21 +31,14 @@
     </fieldset>
     <ol id="songs"></ol>
     <h2>ใส่เพลงของตัวเอง</h2>
-    <form id="link"><input id="url" type="url" inputmode="url" placeholder="วาง link เพลง เช่น YouTube" aria-label="link เพลง" required><button>เพิ่มเพลง</button></form>
+    <form id="link"><input id="url" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="วาง link หรือพิมพ์ชื่อเพลง" aria-label="link หรือชื่อเพลง" required><button>เล่นเพลงนี้</button></form>
+    <p class="fine" id="from">link YouTube หรือ Spotify จะได้ท่อนเด่น 30 วินาที ถ้าอยากเล่นเต็มเพลงให้เลือกไฟล์</p>
     <label class="file"><input id="file" type="file" accept="audio/*,video/*">หรือเลือกไฟล์เพลงในเครื่อง</label>
     <p id="msg" role="status"></p>
     <ul id="mine"></ul>
     <p class="fine">ภาพจากกล้องประมวลผลในเครื่องนี้เท่านั้น ไม่ถูกส่งไปไหน</p>
   </div>
 </main>
-
-<section id="tempo" class="screen side" hidden>
-  <h2>เคาะตามจังหวะ</h2>
-  <p>กดเล่นคลิป แล้วแตะปุ่มให้ตรงจังหวะกลองไปเรื่อย ๆ จนครบ เกมจะวางโน้ตตามจังหวะที่เคาะ</p>
-  <button id="tapbtn"><b>เคาะ</b><span id="tapn">0 / 16</span></button>
-  <p id="tapmsg" role="status"></p>
-  <div class="row"><button id="taps0" class="quiet">เริ่มเคาะใหม่</button><button class="quiet" data-home>ยกเลิก</button></div>
-</section>
 
 <section id="check" class="screen side" hidden>
   <h2 id="ctitle">เตรียมกล้อง</h2>

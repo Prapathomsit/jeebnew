@@ -4,7 +4,8 @@ import { SONGS, parseSong } from '../docs/js/songs.js';
 import { assignLanes, thin, MIN_GAP } from '../docs/js/lanes.js';
 import { PinchDetector } from '../docs/js/pinch.js';
 import { puppet } from '../docs/js/hand.js';
-import { analyse, chartFrom, fitTaps, beatChart, SR } from '../docs/js/charter.js';
+import { clean, pick, pageOf } from '../docs/js/find.js';
+import { analyse, chartFrom, SR } from '../docs/js/charter.js';
 
 for (const s of SONGS) test(`${s.id}: melody fills whole bars and matches its chords`, () => {
   const p = parseSong(s);
@@ -49,8 +50,11 @@ for (const bpm of [90, 124]) test(`auto chart finds the notes at ${bpm} BPM`, as
   console.log('bpm', a.bpm.toFixed(1), 'found', ok.length, '/', near.length, 'bias ms', (bias * 1000).toFixed(1), 'total', n.length, n.slice(4, 16).map(c => c.lane).join(''));
   assert.ok(ok.length / near.length > .93); assert.ok(Math.abs(bias) < .025);
 });
-test('tap tempo recovers the beat from sloppy taps', () => {
-  const f = fitTaps(Array.from({ length: 14 }, (_, i) => 10 + i * .5 + (i % 3 - 1) * .02));
-  assert.ok(Math.abs(f.period - .5) < .005 && f.steady);
-  for (const d of ['easy', 'mid', 'hard']) { const c = beatChart(f, 60, d, 5); assert.ok(c.length > 40); assert.ok(c.every((n, i) => n.lane >= 0 && n.lane < 4 && (!i || n.t > c[i - 1].t))); console.log(d, c.length, c.slice(0, 24).map(n => n.lane).join('')); }
+const T = (trackName, artistName) => ({ trackName, artistName, previewUrl: 'x' });
+test('a video title finds the right track', () => {
+  const l = [T('แสงสุดท้าย (Karaoke)', 'Bodyslam'), T('แสงสุดท้าย', 'Someone'), T('แสงสุดท้าย', 'Bodyslam')];
+  const r = pick(l, 'แสงสุดท้าย - bodyslam【OFFICIAL MV】'); assert.equal(r.artistName, 'Bodyslam'); assert.equal(r.trackName, 'แสงสุดท้าย');
+  assert.equal(pick([T('Hello', 'Adele')], 'My cat video'), null);
+  assert.equal(clean('Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster)'), 'Rick Astley Never Gonna Give You Up');
+  assert.ok(pageOf('https://youtu.be/dQw4w9WgXcQ?si=a').oembed.includes('dQw4w9WgXcQ')); assert.equal(pageOf('https://a.com/x.mp3'), null);
 });

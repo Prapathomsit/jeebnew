@@ -73,7 +73,7 @@ export function drawHand(c, pts, S, glow = [0, 0, 0, 0]) {
       line(f.slice(1), INK, w[i] + ink * 2); line(f, SKIN, w[i]);
     }
     const g = glow[i - 1];
-    if (g > 0) { c.save(); c.shadowColor = FINGERS[i - 1].color; c.shadowBlur = S * .5 * g; cap(f, i, FINGERS[i - 1].color); c.restore(); }
+    if (g > 0) { c.globalAlpha = .28 * g; line(f.slice(2), FINGERS[i - 1].color, w[i] + S * .36); line(f.slice(2), FINGERS[i - 1].color, w[i] + S * .2); c.globalAlpha = 1; }
     cap(f, i, FINGERS[i - 1].color);
   }
   line([2, 3, 4], INK, w[0] + ink * 2); line([1, 2, 3, 4], SKIN, w[0]); cap(fingers[0], 0, '#f4f7ff');

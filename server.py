@@ -93,7 +93,11 @@ class H(SimpleHTTPRequestHandler):
             n = int(self.headers.get("Content-Length", 0))
             url = json.loads(self.rfile.read(min(n, 8192)))["url"]
             u = urlparse(url)
-            assert u.scheme in ("http", "https") and u.hostname
+            if u.scheme in ("http", "https"):
+                assert u.hostname
+            else:  # a typed song name
+                assert url.strip()
+                url = "ytsearch1:" + url.strip()[:200]
         except Exception:
             return self.send(400, {"error": "link นี้ไม่ถูกต้อง"})
         jid = uuid.uuid4().hex

@@ -57,8 +57,8 @@ export class Game {
   get mult() { return 1 + Math.min(3, Math.floor(this.combo / 10)); }
   get accuracy() { const n = this.perfect + this.good + this.miss; return n ? (this.perfect + this.good * .6) / n : 0; }
 
-  update() {
-    this.now = this.player.at();
+  update(ms) {
+    this.now = this.player.at(ms);
     const late = this.now - GOOD - (this.source === 'camera' ? Math.max(0, this.lag) + .16 : 0);
     while (this.head < this.notes.length && (this.notes[this.head].state || this.notes[this.head].t < late)) {
       const n = this.notes[this.head++];
@@ -70,12 +70,12 @@ export class Game {
     if (this.now >= this.duration) this.done = true;
   }
 
-  layout(W, H, yt) {
+  layout(W, H) {
     const port = H > W, short = H < 480;
     if (port) {
       const top = 112, h = Math.min(H * .43, 420);
       this.board = { x: 18, y: top, w: W - 36, h };
-      this.area = { x: 0, y: top + h + 6, w: yt ? W - 204 : W, h: H - top - h - 6 };
+      this.area = { x: 0, y: top + h + 6, w: W, h: H - top - h - 6 };
     } else {
       const top = short ? 62 : 118, w = Math.min(W * .46, Math.max(370, (H - top) * .95));
       this.board = { x: Math.max(24, W * .25 - w / 2), y: top, w, h: H - top - (short ? 14 : 34) };
@@ -85,37 +85,61 @@ export class Game {
   laneX(f) { const b = this.board, i = this.flip ? 3 - f : f, p = 8, w = (b.w - p * 5) / 4; return { x: b.x + p + i * (w + p), w }; }
   laneAt(x, y) { const b = this.board; if (y < b.y) return -1; for (let f = 0; f < 4; f++) { const l = this.laneX(f); if (x >= l.x - 4 && x <= l.x + l.w + 4) return f; } return -1; }
 
+  // Everything that looks the same each frame is painted once and then only copied.
+  art(k, rh, ty) {
+    const b = this.board, id = [b.x, b.y, b.w, b.h, k, this.flip, document.fonts?.check('600 20px Kanit', 'ก')].join();
+    if (this.artId === id) return this.artwork;
+    this.artId = id;
+    const make = (w, h, paint) => { const cv = document.createElement('canvas'); cv.width = Math.ceil(w * k); cv.height = Math.ceil(h * k); const c = cv.getContext('2d'); c.scale(cv.width / w, cv.height / h); c.textAlign = 'center'; c.textBaseline = 'middle'; paint(c); return cv; };
+    const rr = (c, x, y, w, h, r) => { c.beginPath(); c.roundRect(x, y, w, h, r); };
+    const w = this.laneX(0).w;
+    const back = make(b.w + 48, b.h + 48, c => {
+      c.translate(24 - b.x, 24 - b.y); c.fillStyle = '#080c1c'; rr(c, b.x, b.y, b.w, b.h, 14); c.fill(); c.clip();
+      FINGERS.forEach((F, f) => { c.globalAlpha = .13; c.fillStyle = F.color; c.fillRect(this.laneX(f).x, b.y, w, b.h); });
+    });
+    const front = make(b.w + 48, b.h + 48, c => { // snow ledge
+      c.translate(24 - b.x, 24 - b.y); c.strokeStyle = '#e9efff'; c.lineWidth = 4; rr(c, b.x, b.y, b.w, b.h, 14); c.stroke();
+      c.fillStyle = '#f6f9ff'; c.beginPath(); for (let x = b.x - 6, i = 0; x <= b.x + b.w + 6; x += 13, i++) { const r = 9 + (i * 5 % 4) * 1.6; c.moveTo(x + r, b.y); c.arc(x, b.y, r, 0, 7); } c.fill();
+    });
+    const keys = FINGERS.map(F => make(w, rh * 2, c => {
+      c.fillStyle = '#0a1024'; c.strokeStyle = F.color; c.lineWidth = 3; rr(c, 3, rh / 2, w - 6, rh, 10); c.fill(); c.stroke();
+      c.fillStyle = F.color; c.font = `600 ${Math.min(20, w * .27)}px Kanit`; c.fillText(this.source === 'keys' && KEYS ? `${F.name} ${F.key}` : F.name, w / 2, rh + 1);
+    }));
+    const notes = FINGERS.map(F => make(w, rh * 2, c => {
+      c.fillStyle = F.color; c.strokeStyle = '#0a1024'; c.lineWidth = 2; rr(c, 4, rh * .6, w - 8, rh * .8, 9); c.fill(); c.stroke();
+      c.fillStyle = '#f6f9ff'; c.beginPath();
+      const sw = (w - 14) / 5; for (let j = 0; j < 5; j++) { const cx = 7 + sw * (j + .5), r = sw * (.5 + (j * 7 % 3) * .06); c.moveTo(cx + r, rh * .64); c.ellipse(cx, rh * .64, r, rh * .13, 0, 0, 7); } c.fill();
+      c.fillStyle = F.dark; c.font = `600 ${Math.min(19, w * .26)}px Kanit`; c.fillText(F.name, w / 2, rh + 3);
+    }));
+    return this.artwork = { back, front, keys, notes };
+  }
+
   draw(c, dt) {
     const b = this.board, now = this.now, rh = Math.max(34, Math.min(50, b.h * .11)), ty = b.y + b.h - rh / 2 - 10, sp = (ty - b.y) / this.travel;
     const rr = (x, y, w, h, r) => { c.beginPath(); c.roundRect(x, y, w, h, r); };
     c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.fillStyle = '#080c1c'; rr(b.x, b.y, b.w, b.h, 14); c.fill();
-    c.save(); rr(b.x, b.y, b.w, b.h, 14); c.clip();
+    const A = this.art(c.getTransform().a, rh, ty);
+    c.drawImage(A.back, b.x - 24, b.y - 24, b.w + 48, b.h + 48);
+    c.save(); c.beginPath(); c.rect(b.x, b.y, b.w, b.h); c.clip();
     for (let f = 0; f < 4; f++) {
       const l = this.laneX(f), F = FINGERS[f];
-      c.globalAlpha = .13; c.fillStyle = F.color; c.fillRect(l.x, b.y, l.w, b.h);
       if (this.flash[f] > 0) { c.globalAlpha = this.flash[f] * .55; const g = c.createLinearGradient(0, b.y + b.h * .3, 0, b.y + b.h); g.addColorStop(0, F.color + '00'); g.addColorStop(1, F.color); c.fillStyle = g; c.fillRect(l.x, b.y, l.w, b.h); }
       c.globalAlpha = 1; this.flash[f] = Math.max(0, this.flash[f] - dt * 4.5);
-      c.fillStyle = '#0a1024'; c.strokeStyle = F.color; c.lineWidth = 3; rr(l.x + 3, ty - rh / 2, l.w - 6, rh, 10); c.fill(); c.stroke();
-      c.fillStyle = F.color; c.font = `600 ${Math.min(20, l.w * .27)}px Kanit`; c.fillText(this.source === 'keys' && KEYS ? `${F.name} ${F.key}` : F.name, l.x + l.w / 2, ty + 1);
+      c.drawImage(A.keys[f], l.x, ty - rh, l.w, rh * 2);
     }
-    for (let i = this.notes.length - 1; i >= 0; i--) {
+    let from = this.head; while (from > 0 && ty - (this.notes[from - 1].t - now) * sp < b.y + b.h + rh) from--;
+    for (let i = from; i < this.notes.length; i++) {
       const n = this.notes[i], y = ty - (n.t - now) * sp;
-      if (y < b.y - rh || y > b.y + b.h + rh) continue;
-      const l = this.laneX(n.lane), F = FINGERS[n.lane];
+      if (y < b.y - rh) break;
       if (n.state === 1) continue;
-      c.globalAlpha = n.state === 2 ? .3 : 1;
-      c.fillStyle = F.color; c.strokeStyle = '#0a1024'; c.lineWidth = 2; rr(l.x + 4, y - rh * .4, l.w - 8, rh * .8, 9); c.fill(); c.stroke();
-      c.fillStyle = '#f6f9ff'; c.beginPath(); // snow on each note
-      const k = 5, sw = (l.w - 14) / k; for (let j = 0; j < k; j++) { const cx = l.x + 7 + sw * (j + .5), r = sw * (.5 + (j * 7 % 3) * .06); c.moveTo(cx + r, y - rh * .36); c.ellipse(cx, y - rh * .36, r, rh * .13, 0, 0, 7); } c.fill();
-      c.fillStyle = F.dark; c.font = `600 ${Math.min(19, l.w * .26)}px Kanit`; c.fillText(F.name, l.x + l.w / 2, y + 3);
-      c.globalAlpha = 1;
+      const l = this.laneX(n.lane);
+      c.globalAlpha = n.state === 2 ? .3 : 1; c.drawImage(A.notes[n.lane], l.x, y - rh, l.w, rh * 2);
     }
+    c.globalAlpha = 1;
     c.restore();
 
     // frame: snow ledge and lights
-    c.strokeStyle = '#e9efff'; c.lineWidth = 4; rr(b.x, b.y, b.w, b.h, 14); c.stroke();
-    c.fillStyle = '#f6f9ff'; c.beginPath(); for (let x = b.x - 6, i = 0; x <= b.x + b.w + 6; x += 13, i++) { const r = 9 + (i * 5 % 4) * 1.6; c.moveTo(x + r, b.y); c.arc(x, b.y, r, 0, 7); } c.fill();
+    c.drawImage(A.front, b.x - 24, b.y - 24, b.w + 48, b.h + 48);
     const beat = Math.floor(Math.max(0, now) * 2);
     for (let i = 0, n = Math.floor(b.h / 42); i < n; i++) for (const s of [0, 1]) {
       const on = (i + s + beat) % 2; c.globalAlpha = on ? 1 : .4; c.fillStyle = FINGERS[(i + s) % 4].color;
